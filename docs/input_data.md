@@ -61,7 +61,8 @@ from your account. [Docker GPU access on Linux](https://docs.docker.com/engine/c
 
 ### Header-based series selection
 
-Install the optional DICOM dependency with `python -m pip install -e ".[dicom]"`.
+Install Fetpype with `uv sync` and activate `.venv` before using the launcher.
+DICOM dependencies are included in the default installation.
 For one case folder, give the launcher the input and output paths:
 
 ```bash
@@ -73,11 +74,21 @@ name. The label keeps ASCII letters and digits and falls back to `case`
 when there are none. `ID1111` produces NIfTI stacks in
 `/data/bids_nifti/sub-ID1111/anat/` without a session.
 
-For the `FetalVienna<digits>/<date>/` layout, point the same two-path
-command at the date folder with the DICOMs. The parent folder provides the
-participant label and the date folder provides the session label. A date
-folder named `20250612` under `FetalVienna000001` produces
-`sub-FetalVienna000001/ses-20250612/anat/`.
+For a study organized as `STUDY_ROOT/PERSON/EXAM/`, use `--single` with the
+examination folder or `--all` with the study root. The launcher derives
+participant and session labels from the two folder names, keeping ASCII
+letters and digits. DICOM files can be directly in the examination folder or
+in series subfolders created during export.
+
+```bash
+bash scripts/run_dicom_multibounti.sh --single '/data/study/Patient-01/Follow up' /data/bids
+bash scripts/run_dicom_multibounti.sh --all /data/study /data/bids
+```
+
+The single-examination example writes stacks under
+`sub-Patient01/ses-Followup/anat/`. The two-path shortcut also recognizes
+examination folders named `YYYYMMDD` or `YYYY-MM-DD` and uses their parent
+folder as the participant.
 
 Use `--series-rules A` for T2-only selection or `--series-rules B` to also
 include eligible bSSFP series. The launcher supplies the Dcm2Bids mapping
@@ -143,9 +154,17 @@ fetal acquisitions. It uses Fetpype's reconstruction bias correction and
 passes `0` for the model script's optional N4 correction. The reconstruction
 and segmentation are written to `/data/bids/derivatives/nesvor_multibounti/`.
 
-NeSVoR logs an `iqa2d` quality score and rank for each input stack in
-`<BIDS_OUT>/nipype/logs/<timestamp>/pypeline.log`. The preset keeps all stacks
-for reconstruction by setting `--filter-method none`.
+The preset assesses each preprocessed stack with NeSVoR `iqa2d`. It selects the
+highest-scoring stack in each of the axial, sagittal and coronal orientations.
+If an orientation is missing, the highest-scoring remaining stacks fill the
+open slots. Both T2 and eligible bSSFP stacks can be selected. Reconstruction
+requires three stacks with valid scores.
+
+The `--single`, `--all` and `--range` modes include separate DICOM series
+and NeSVoR quality sheets in the ODS report. The quality sheet lists each stack,
+its score and rank within its orientation, and whether it was chosen as an
+orientation winner or as a replacement. Stacks that did not reach assessment
+have no score. Previously completed runs can only show scores that were saved.
 
 For a session already converted to BIDS NIfTI, run the preset directly. This also lets you
 retry processing after a successful import.

@@ -1,8 +1,8 @@
-"""Run Fetpype for one or more dated DICOM folders and write an ODS report."""
+"""Run Fetpype for one or more DICOM examinations and write an ODS report."""
 
 import argparse
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 from pathlib import Path
@@ -12,8 +12,10 @@ import sys
 import tempfile
 from typing import Optional
 
+from fetpype.nodes.stack_quality import QUALITY_DIR
 
-PERSON = re.compile(r"FetalVienna([0-9]+)", re.IGNORECASE)
+
+NUMERIC_SUFFIX = re.compile(r"(.*?)([0-9]+)")
 STATUSES = (
     "Erfolgreich", "Bereits vollständig", "Fehlgeschlagen",
     "Eingabe fehlt", "Abgebrochen", "Nicht gestartet",
@@ -54,48 +56,67 @@ class Result:
     selected: Optional[int] = None
     rejected: Optional[int] = None
     missing_planes: str = ""
+    series: list = field(default_factory=list)
+    quality: list = field(default_factory=list)
     stacks: int = 0
     reconstruction: bool = False
     segmentation: bool = False
 
 
 def _number(value):
-    match = re.fullmatch(r"(?:FetalVienna)?([0-9]+)", value, re.IGNORECASE)
+    match = NUMERIC_SUFFIX.fullmatch(value)
     if match is None:
         raise argparse.ArgumentTypeError(f"Ungültige Personen-ID: {value}")
-    return int(match[1])
+    return int(match[2]), match[1], len(match[2])
 
 
-def _exam_list(source, single, id_range):
-    if single:
-        if PERSON.fullmatch(source.parent.name):
-            return [Exam(source, source.parent.name, _label(source.name))]
-        return [Exam(source, _label(source.name) or "case")]
+def _nested_exam(source):
+    participant = _label(source.parent.name)
+    session = _label(source.name)
+    missing = "" if participant and session else "Ungültige Personen- oder Sitzungs-ID"
+    return Exam(source, participant, session, missing)
 
+
+def _range_folders(source, folders, id_range):
     people = {}
-    id_widths = Counter()
-    for folder in sorted(source.iterdir()):
-        match = PERSON.fullmatch(folder.name)
-        if match and folder.is_dir():
-            people.setdefault(int(match[1]), []).append(folder)
-            id_widths[len(match[1])] += 1
-    id_width = id_widths.most_common(1)[0][0] if id_widths else 6
-    numbers = range(id_range[0], id_range[1] + 1) if id_range else sorted(people)
-    exams = []
-    for number in numbers:
-        folders = people.get(number, [])
-        if not folders:
-            participant = f"FetalVienna{number:0{id_width}d}"
-            exams.append(Exam(source / participant, participant, missing="Personenordner fehlt"))
-            continue
-        for folder in folders:
-            dates = sorted(path for path in folder.iterdir() if path.is_dir())
-            if not dates:
-                exams.append(Exam(folder, folder.name, missing="Kein MRT-Datumsordner"))
-            for date in dates:
-                exams.append(Exam(date, folder.name, _label(date.name)))
+    formats = Counter()
+    for folder in folders:
+        match = NUMERIC_SUFFIX.fullmatch(folder.name)
+        if match:
+            people.setdefault(int(match[2]), []).append(folder)
+            formats[(match[1], len(match[2]))] += 1
+    (first, prefix, width), (last, last_prefix, last_width) = id_range
+    if formats:
+        prefix, width = formats.most_common(1)[0][0]
+    else:
+        prefix, width = prefix or last_prefix, max(width, last_width)
+    for number in range(first, last + 1):
+        matching = people.get(number)
+        if matching:
+            yield from matching
+        else:
+            yield source / f"{prefix}{number:0{width}d}"
 
-    return exams or [Exam(source, missing="Keine FetalVienna-Personenordner gefunden")]
+
+def _exam_list(source, single, id_range, output):
+    if single:
+        return [_nested_exam(source)]
+
+    folders = sorted(path for path in source.iterdir() if path.is_dir() and path.resolve() != output)
+    if id_range:
+        folders = _range_folders(source, folders, id_range)
+    exams = []
+    for folder in folders:
+        participant = _label(folder.name)
+        if not folder.is_dir():
+            exams.append(Exam(folder, participant, missing="Personenordner fehlt"))
+            continue
+        sessions = sorted(path for path in folder.iterdir() if path.is_dir() and path.resolve() != output)
+        if not sessions:
+            exams.append(Exam(folder, participant, missing="Kein Untersuchungsordner"))
+        exams.extend(_nested_exam(session) for session in sessions)
+
+    return exams or [Exam(source, missing="Keine Personenordner gefunden")]
 
 
 def _volumes(folder, stem):
@@ -109,7 +130,26 @@ def _read_results(result, output):
     exam = result.exam
     anat = exam.case_path / "anat"
     derivative = output / DERIVATIVE
-    result.stacks = len(_volumes(output / anat, f"{exam.case_name}*_T2w"))
+    stacks = sorted(_volumes(output / anat, f"{exam.case_name}*_T2w"))
+    result.stacks = len(stacks)
+    quality_path = output / DERIVATIVE / QUALITY_DIR / f"{exam.case_name}.json"
+    try:
+        result.quality = json.loads(quality_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        result.quality = []
+    assessed = {row["stack"]: row for row in result.quality}
+    for stack in stacks:
+        row = assessed.get(stack.name)
+        if row is None:
+            row = {"stack": stack.name}
+            result.quality.append(row)
+        sidecar = stack.with_name(stack.name.removesuffix(".gz").removesuffix(".nii") + ".json")
+        try:
+            metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        row["description"] = metadata.get("SeriesDescription", "")
+        row["series_number"] = metadata.get("SeriesNumber")
     result.reconstruction = bool(
         _volumes(derivative / anat, f"{exam.case_name}*_rec-nesvor_T2w")
     )
@@ -133,7 +173,7 @@ def _read_results(result, output):
     if not isinstance(selection, dict):
         return None
     result.selection_path = report
-    series = selection.get("series", [])
+    series = result.series = selection.get("series", [])
     accepted = [entry for entry in series if entry.get("accepted")]
     result.selected = len(accepted)
     result.rejected = len(series) - result.selected
@@ -149,10 +189,8 @@ def _run_exam(result, args, report_dir):
     if not missing:
         if not exam.source.is_dir():
             missing = "DICOM-Ordner fehlt"
-        elif PERSON.fullmatch(exam.source.parent.name) and not exam.session:
-            missing = "Datumsordner ergibt keine gültige Sitzungs-ID"
         elif not any(path.is_file() for path in exam.source.rglob("*")):
-            missing = "Keine Dateien im MRT-Datumsordner"
+            missing = "Keine Dateien im Untersuchungsordner"
     if missing:
         result.status, result.details = "Eingabe fehlt", missing
         return
@@ -232,7 +270,7 @@ def _write_report(path, results):
             row = TableRow()
             for value in values:
                 cell_style = header if index == 0 else wrap
-                if isinstance(value, int):
+                if isinstance(value, (int, float)):
                     cell = TableCell(stylename=cell_style, valuetype="float", value=value)
                 else:
                     cell = TableCell(stylename=cell_style, valuetype="string")
@@ -263,13 +301,40 @@ def _write_report(path, results):
         )
         for result in results
     ])
+    sheet("DICOM-Serien", (
+        "Person", "Sitzung", "Serien-UID", "Seriennummer", "Serienbeschreibung", "Typ",
+        "Orientierung", "Dateien", "Importauswahl", "Grund",
+    ), (4.4, 3.6, 9, 3.5, 8, 3.5, 3.2, 2.5, 3, 5), [
+        (
+            result.exam.participant, result.exam.session, entry.get("series_uid"),
+            ", ".join(entry.get("series_numbers", [])),
+            ", ".join(entry.get("series_descriptions", [])), entry.get("sequence"),
+            entry.get("orientation"), entry.get("file_count"),
+            "Ja" if entry.get("accepted") else "Nein", entry.get("reason"),
+        )
+        for result in results for entry in result.series
+    ])
+    sheet("NeSVoR-Qualität", (
+        "Person", "Sitzung", "Stack", "Seriennummer", "Serienbeschreibung", "Orientierung",
+        "iqa2d", "Rang in Orientierung", "Rekonstruktionsauswahl",
+    ), (4.4, 3.6, 10, 3.5, 8, 3.5, 3, 4, 6), [
+        (
+            result.exam.participant, result.exam.session, row["stack"],
+            row.get("series_number"),
+            row.get("description"), row.get("plane"), row.get("score"),
+            row.get("plane_rank"),
+            "Ersatz" if row.get("replacement") else "Ja" if row.get("selected")
+            else "Nein" if row.get("score") is not None else "Kein gültiger Score",
+        )
+        for result in results for row in result.quality
+    ])
     document.save(str(path))
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
-    modes.add_argument("--single", action="store_true", help="Ein MRT-Datumsordner")
+    modes.add_argument("--single", action="store_true", help="Ein Untersuchungsordner")
     modes.add_argument("--all", action="store_true", help="Alle Personen und ihre MRT-Datumsordner")
     modes.add_argument("--range", nargs=2, type=_number, metavar=("VON", "BIS"), help="Personen-ID-Bereich inklusive beider Grenzen")
     parser.add_argument("--series-rules", choices=("A", "B"), default="B")
@@ -277,23 +342,21 @@ def main(argv=None):
     parser.add_argument("source", type=Path, metavar="DICOM")
     parser.add_argument("output", type=Path, metavar="BIDS")
     args = parser.parse_args(argv)
-    if args.range and args.range[0] > args.range[1]:
+    if args.range and args.range[0][0] > args.range[1][0]:
         parser.error("VON darf nicht größer als BIS sein.")
     if not args.single and not args.source.is_dir():
         parser.error(f"DICOM-Wurzelordner fehlt: {args.source}")
-    if args.single and PERSON.fullmatch(args.source.name) and any(
-        path.is_dir() for path in args.source.glob("*")
-    ):
-        parser.error("Für --single den MRT-Datumsordner angeben.")
     try:
         import odf.opendocument
     except ModuleNotFoundError:
-        parser.error('Für den ODS-Bericht Fetpype mit python -m pip install -e ".[dicom]" installieren.')
+        parser.error("Für den ODS-Bericht Fetpype mit uv sync installieren.")
 
     args.source = args.source.resolve()
     args.output = args.output.resolve()
-    exams = _exam_list(args.source, args.single, args.range)
-    if any(args.output.is_relative_to(exam.source.resolve()) for exam in exams if exam.participant):
+    exams = _exam_list(args.source, args.single, args.range, args.output)
+    if args.output == args.source or any(
+        args.output.is_relative_to(exam.source.resolve()) for exam in exams if exam.participant
+    ):
         parser.error("Der BIDS-Ausgabeordner muss außerhalb der DICOM-Untersuchungsordner liegen.")
     if not (args.output / "dataset_description.json").is_file():
         subprocess.run(

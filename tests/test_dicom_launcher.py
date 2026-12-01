@@ -187,23 +187,23 @@ def test_direct_import_needs_only_input_and_output_folders(
 
 
 @pytest.mark.skipif(BASH is None, reason="requires Bash")
-def test_dated_fetal_vienna_folder_supplies_participant_and_session(tmp_path):
-    dicom = "Fetale MRTs/FetalVienna000001/20250612"
+def test_dated_exam_folder_supplies_participant_and_session(tmp_path):
+    dicom = "Fetale MRTs/PatientAlpha/20250612"
     (tmp_path / dicom).mkdir(parents=True)
     result = run_launcher(
         tmp_path, [dicom, "converted"], dicom,
-        participant="FetalVienna000001",
+        participant="PatientAlpha",
         session="20250612",
-        selection_report="converted/tmp_dcm2bids/selection/sub-FetalVienna000001_ses-20250612.json",
+        selection_report="converted/tmp_dcm2bids/selection/sub-PatientAlpha_ses-20250612.json",
     )
 
     assert result.returncode == 0, result.stderr
-    anat = tmp_path / "converted/sub-FetalVienna000001/ses-20250612/anat"
-    assert (anat / "sub-FetalVienna000001_ses-20250612_run-1_T2w.nii.gz").is_file()
+    anat = tmp_path / "converted/sub-PatientAlpha/ses-20250612/anat"
+    assert (anat / "sub-PatientAlpha_ses-20250612_run-1_T2w.nii.gz").is_file()
     args = (tmp_path / "calls").read_text().splitlines()
     assert args[:-1] == [
         "--data", "converted", "--out", "converted",
-        "--subjects", "FetalVienna000001", "--sessions", "20250612", "--config",
+        "--subjects", "PatientAlpha", "--sessions", "20250612", "--config",
     ]
 
 

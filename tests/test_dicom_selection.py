@@ -64,9 +64,10 @@ def write_series(root, name, *, count=8, thickness=6.5, echo=80, acquisition="",
     ids=lambda value: value if isinstance(value, str) else None,
 )
 def test_series_selection(tmp_path, case, name, overrides, accepted, reason):
-    uid = write_series(tmp_path / case, name, **overrides)
+    source = tmp_path / case
+    uid = write_series(source, name, **overrides)
 
-    selected, report = select_series(tmp_path, "B")
+    selected, report = select_series(source, "B")
 
     (entry,) = report["series"]
     assert entry["series_uid"] == uid

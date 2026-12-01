@@ -7,5 +7,5 @@ defaults:
 container: docker
 reconstruction:
   output_resolution: 0.5
-  stack_assessment_args: "--metric iqa2d --filter-method none"
+  select_stacks_by_quality: true
 save_graph: false

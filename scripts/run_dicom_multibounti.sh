@@ -4,8 +4,8 @@ set -euo pipefail
 usage() {
     echo "Usage: bash $0 DICOM_CASE_DIR BIDS_OUT"
     echo "       bash $0 --single DICOM_CASE_DIR BIDS_OUT"
-    echo "       bash $0 --all FETAL_VIENNA_ROOT BIDS_OUT"
-    echo "       bash $0 --range FIRST_ID LAST_ID FETAL_VIENNA_ROOT BIDS_OUT"
+    echo "       bash $0 --all STUDY_ROOT BIDS_OUT"
+    echo "       bash $0 --range FIRST_ID LAST_ID STUDY_ROOT BIDS_OUT"
     echo "       bash $0 DICOM_DIR BIDS_OUT PARTICIPANT [SESSION] DCM2BIDS_CONFIG.json"
     echo "       bash $0 --bids-dicom-root SOURCE_ROOT BIDS_OUT PARTICIPANT [SESSION] DCM2BIDS_CONFIG.json"
     echo "       bash $0 --series-rules A|B [--bids-dicom-root] SOURCE BIDS_OUT PARTICIPANT [SESSION]"
@@ -50,10 +50,11 @@ if ! $bids_source && [[ $# == 2 ]]; then
     fi
     source_dir=$(CDPATH= cd -- "$1" && pwd)
     parent_dir=${source_dir%/*}
-    parent=${parent_dir##*/}
-    folder_label=$(printf '%s' "${source_dir##*/}" | LC_ALL=C tr -cd '[:alnum:]')
+    folder=${source_dir##*/}
+    parent=$(printf '%s' "${parent_dir##*/}" | LC_ALL=C tr -cd '[:alnum:]')
+    folder_label=$(printf '%s' "$folder" | LC_ALL=C tr -cd '[:alnum:]')
     series_rules=${series_rules:-B}
-    if [[ ${parent,,} =~ ^fetalvienna[0-9]+$ && -n "$folder_label" ]]; then
+    if [[ -n "$parent" && $folder =~ ^([0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
         set -- "$1" "$2" "$parent" "$folder_label"
         echo "Using BIDS participant sub-$parent, session ses-$folder_label."
     else

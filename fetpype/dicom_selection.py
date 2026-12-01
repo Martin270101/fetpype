@@ -39,7 +39,7 @@ T2_NAMES = (
 T2_TIMINGS = re.compile(r"t2[/ _-]+(?:2[34]0|200[/ _-]+100)(?!\d)")
 BSSFP = ("wahnsinn", "balanc", "b-tfe", "bffe", "bssfp", "trufi", "fiesta")
 HEADER_TAGS = ("SOPClassUID",
-    "Modality", "SeriesInstanceUID", "SOPInstanceUID", "SeriesDescription",
+    "Modality", "SeriesInstanceUID", "SOPInstanceUID", "SeriesDescription", "SeriesNumber",
     "SliceThickness", "ImageOrientationPatient", "MRAcquisitionType",
     "EchoTime", "NumberOfFrames",
 )
@@ -141,6 +141,7 @@ def select_series(source, variant):
         paths, headers = zip(*instances.values())
         descriptions = sorted({str(header.get("SeriesDescription", "") or "")
                                for header in headers})
+        series_numbers = sorted({str(header.SeriesNumber) for header in headers if "SeriesNumber" in header})
         names = [description.casefold() for description in descriptions]
         thicknesses = [_finite_number(header.get("SliceThickness")) for header in headers]
         echo_times = [_finite_number(header.get("EchoTime")) for header in headers]
@@ -148,15 +149,22 @@ def select_series(source, variant):
         plane = next(iter(planes)) if len(planes) == 1 else None
         reason = _classification(headers, names, thicknesses, plane, echo_times, variant)
         accepted = reason in ACCEPTED_REASONS
+        sequence = None
+        if _match(names, BSSFP):
+            sequence = "bSSFP"
+        elif reason in {"t2_name", "t2_echo_time"} or _match(names, T2_NAMES):
+            sequence = "T2"
         if accepted:
             selected.append(paths)
         decisions.append({
             "series_uid": uid,
             "series_descriptions": descriptions,
+            "series_numbers": series_numbers,
             "file_count": len(paths),
             "max_slice_thickness_mm": max((v for v in thicknesses if v is not None), default=None),
             "min_echo_time_ms": min((v for v in echo_times if v is not None), default=None),
             "orientation": plane,
+            "sequence": sequence,
             "accepted": accepted,
             "reason": reason,
         })
@@ -186,7 +194,7 @@ def main(argv=None):
             raise
         parser.error(
             'DICOM header selection requires pydicom. '
-            'Install with: python -m pip install -e ".[dicom]"'
+            "Install Fetpype with uv sync."
         )
 
     args.report.parent.mkdir(parents=True, exist_ok=True)

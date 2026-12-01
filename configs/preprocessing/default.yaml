@@ -1,6 +1,6 @@
 brain_extraction:
   docker:
-    cmd: "docker run --runtime=nvidia --gpus all <mount> fetpype/fetpype_utils:latest run_brain_extraction 
+    cmd: "docker run --gpus all <mount> fetpype/fetpype_utils:latest run_brain_extraction 
       --input_stacks <input_stacks> 
       --output_masks <output_masks> 
       --method fet_bet"
