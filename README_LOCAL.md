@@ -11,82 +11,37 @@ Diese Anleitung gehört zum Fork. Für einen Beitrag an das Originalprojekt
 die allgemeinen Installationsschritte aus `README.md` verwenden und diese
 Datei aus dem Beitrag auslassen.
 
-uv ist auf rightHemisphere bereits installiert (0.13.10). Für einen neuen
-Benutzeraccount lässt es sich lokal installieren:
+Falls `uv` noch fehlt, einmalig im Benutzerkonto installieren:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-uv --version
 ```
 
 ```bash
 cd /data/users/mfloiger/fetpype
-uv sync
+uv sync --locked
 source .venv/bin/activate
 ```
-
-`uv sync --locked` bricht ab, falls die Projektdefinition und das Lockfile
-nicht übereinstimmen. Zur gezielten Prüfung mit dem System-Python:
-
-```bash
-uv sync --locked --python /usr/bin/python3
-source .venv/bin/activate
-python --version
-python -c 'from importlib.metadata import version; print({p: version(p) for p in ("nipype", "filelock", "pydicom", "odfpy", "dcm2bids", "dcm2niix")})'
-dcm2bids --help
-dcm2bids_scaffold --help
-dcm2niix --version
-fetpype_run --help
-```
-
-Ein vollständiger Pipeline-Lauf mit Python 3.11 war bei der vorherigen
-manuellen Installation erfolgreich. Für den Vergleich mit dem neuen Lockfile
-`uv sync --locked --python 3.11` ausführen und die Umgebung erneut aktivieren.
-Für die Freigabe von Python 3.14 auf rightHemisphere den unten beschriebenen
-Einzellauf mit einem repräsentativen Fall prüfen.
 
 ## Docker und NVIDIA
 
-```bash
-nvidia-smi -L
-docker info --format '{{json .Runtimes}}'
-docker run --rm --gpus all ubuntu nvidia-smi
-```
-
-Falls erst `docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi`
-funktioniert, in der Pipeline-Shell einen lokalen Docker-Wrapper aktivieren.
-Er fügt die Runtime vor `--gpus` ein und gilt auch in Einzel- und Batchläufen.
-Die bereits in `.gitignore` ausgeschlossene Ablage `local/` eignet sich dafür.
-Den folgenden Block einmal aus einer Shell ohne aktiven Wrapper ausführen:
+Auf rightHemisphere braucht Docker die explizite NVIDIA-Runtime. Führe diesen
+Befehl einmal im Repository aus. Er ergänzt die Runtime vor `--gpus`
+und kann bei Bedarf erneut ausgeführt werden.
 
 ```bash
-export FETPYPE_DOCKER_BIN="$(type -P docker)"
-test -x "$FETPYPE_DOCKER_BIN" && mkdir -p local/bin &&
-cat > local/bin/docker <<'EOF'
-#!/usr/bin/env bash
-if [[ ${1:-} == run ]]; then
-    for arg in "$@"; do
-        if [[ $arg == --runtime || $arg == --runtime=* ]]; then
-            exec "$FETPYPE_DOCKER_BIN" "$@"
-        fi
-    done
-    for arg in "$@"; do
-        if [[ $arg == --gpus || $arg == --gpus=* ]]; then
-            shift
-            exec "$FETPYPE_DOCKER_BIN" run --runtime=nvidia "$@"
-        fi
-    done
-fi
-exec "$FETPYPE_DOCKER_BIN" "$@"
-EOF
-chmod +x local/bin/docker
-export PATH="$PWD/local/bin:$PATH"
-docker run --rm --gpus all ubuntu nvidia-smi
+sed -i '/--runtime[=[:space:]]/!s/--gpus/--runtime=nvidia --gpus/' \
+  configs/preprocessing/default.yaml \
+  configs/reconstruction/{nesvor,niftymic}.yaml \
+  configs/segmentation/{fetalsynthseg,multibounti}.yaml
 ```
 
-In jeder neuen Pipeline-Shell vor dem Start erneut den echten Docker-Pfad
-in `FETPYPE_DOCKER_BIN` exportieren und danach `local/bin` im PATH voranstellen.
+Die YAML-Anpassung gehört nur in den lokalen Checkout. Falls der frühere
+Docker-Wrapper schon im PATH steht, starte für den nächsten Lauf eine frische
+Shell und aktiviere dort `.venv`.
+
+### Docker-Images bei Bedarf vorab laden
 
 ```bash
 docker pull junshenxu/nesvor:v0.5.0
