@@ -87,7 +87,7 @@ def test_range_continues_and_reports_failed_and_missing_exams(tmp_path, monkeypa
             quality.write_text(json.dumps([{
                 "stack": "sub-Case00001_ses-20250612_T2w.nii.gz",
                 "plane": "AX", "score": 0.91, "plane_rank": 2,
-                "selected": True, "replacement": True,
+                "reconstruction_input": True,
             }]), encoding="utf-8")
             stdout.write("Segmentierungsaufruf beendet\n")
             return SimpleNamespace(returncode=exitcode)
@@ -104,7 +104,7 @@ def test_range_continues_and_reports_failed_and_missing_exams(tmp_path, monkeypa
     assert calls == [first, second]
     tables = report_tables(output)
     assert "T2_head" in tables["DICOM-Serien"][1]
-    assert ["AX", "0.91", "2", "Ersatz"] == tables["NeSVoR-Qualität"][1][-4:]
+    assert ["AX", "0.91", "2", "Ja"] == tables["NeSVoR-Qualität"][1][-4:]
     counts = dict(tables["Übersicht"][1:])
     assert counts["Erfolgreich"] == "1"
     assert counts["Fehlgeschlagen"] == "1"

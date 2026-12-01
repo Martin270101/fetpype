@@ -72,7 +72,7 @@ def create_main_workflow(
     data_dir, out_dir, nipype_dir = check_and_update_paths(
         data_dir, out_dir, nipype_dir, pipeline_name
     )
-    if cfg.reconstruction.get("select_stacks_by_quality", False):
+    if cfg.reconstruction.get("report_stack_quality", False):
         from omegaconf import open_dict
         from fetpype.nodes.stack_quality import QUALITY_DIR
 

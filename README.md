@@ -40,16 +40,14 @@ range by the numeric suffix of participant folder names.
 
 Variant B is the default. The DICOM header rules admit eligible T2 and
 WAHNSINN/bSSFP series. Use `--series-rules A` after the mode for T2 only.
-After preprocessing, NeSVoR scores the remaining stacks with `iqa2d` and
-selects the highest-scoring stack in each of the axial, sagittal and coronal
-orientations. If an orientation is missing, the highest-scoring unselected
-stack fills that slot. Reconstruction requires three valid scores.
+After preprocessing, NeSVoR scores the remaining stacks with `iqa2d`.
+All stacks that pass preprocessing are sent to reconstruction.
 Multi-BOUNTI segments the resulting 3D volume.
 
 Reconstruction, segmentation, and ODS reports go to
 `derivatives/nesvor_multibounti/` in the BIDS output. The ODS reports list
 the DICOM series and import decisions, plus the quality scores, ranks and
-stacks selected for reconstruction, including replacements.
+stacks passed to reconstruction.
 
 See the [DICOM input guide](docs/input_data.md#dicom-to-bids-conversion) for series selection
 and BIDS-organized DICOM input. For existing BIDS-NIfTI data, select the

@@ -316,15 +316,14 @@ def _write_report(path, results):
     ])
     sheet("NeSVoR-Qualität", (
         "Person", "Sitzung", "Stack", "Seriennummer", "Serienbeschreibung", "Orientierung",
-        "iqa2d", "Rang in Orientierung", "Rekonstruktionsauswahl",
+        "iqa2d", "Rang in Orientierung", "Rekonstruktionseingang",
     ), (4.4, 3.6, 10, 3.5, 8, 3.5, 3, 4, 6), [
         (
             result.exam.participant, result.exam.session, row["stack"],
             row.get("series_number"),
             row.get("description"), row.get("plane"), row.get("score"),
             row.get("plane_rank"),
-            "Ersatz" if row.get("replacement") else "Ja" if row.get("selected")
-            else "Nein" if row.get("score") is not None else "Kein gültiger Score",
+            "Ja" if row.get("reconstruction_input", row.get("selected", False)) else "Nein",
         )
         for result in results for row in result.quality
     ])

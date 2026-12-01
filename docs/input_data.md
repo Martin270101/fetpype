@@ -154,17 +154,15 @@ fetal acquisitions. It uses Fetpype's reconstruction bias correction and
 passes `0` for the model script's optional N4 correction. The reconstruction
 and segmentation are written to `/data/bids/derivatives/nesvor_multibounti/`.
 
-The preset assesses each preprocessed stack with NeSVoR `iqa2d`. It selects the
-highest-scoring stack in each of the axial, sagittal and coronal orientations.
-If an orientation is missing, the highest-scoring remaining stacks fill the
-open slots. Both T2 and eligible bSSFP stacks can be selected. Reconstruction
-requires three stacks with valid scores.
+The preset assesses each preprocessed stack with NeSVoR `iqa2d`. All stacks
+that pass preprocessing are sent to reconstruction, including both T2 and
+eligible bSSFP in Variant B. The scores are used for reporting.
 
 The `--single`, `--all` and `--range` modes include separate DICOM series
 and NeSVoR quality sheets in the ODS report. The quality sheet lists each stack,
-its score and rank within its orientation, and whether it was chosen as an
-orientation winner or as a replacement. Stacks that did not reach assessment
-have no score. Previously completed runs can only show scores that were saved.
+its score and rank within its orientation, and whether it was passed to
+reconstruction. Stacks that did not reach assessment have no score.
+Previously completed runs can only show scores that were saved.
 
 For a session already converted to BIDS NIfTI, run the preset directly. This also lets you
 retry processing after a successful import.

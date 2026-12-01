@@ -1,4 +1,4 @@
-"""Select the NeSVoR stacks and record the assessment."""
+"""Record NeSVoR stack quality without filtering reconstruction inputs."""
 
 from collections import Counter
 import json
@@ -32,12 +32,12 @@ def rank_stacks(stacks, planes, assessment):
         raise ValueError("NeSVoR assessment does not identify each input stack exactly once.")
 
     rows = []
-    for index, (stack, plane) in enumerate(zip(stacks, planes, strict=True)):
-        score = scores[stack_ids[index]]
+    for stack, stack_id, plane in zip(stacks, stack_ids, planes, strict=True):
+        score = scores[stack_id]
         if not isinstance(score, (int, float)) or not math.isfinite(score):
             score = None
-        rows.append(dict(index=index, stack=Path(stack).name, plane=plane, score=score,
-                         plane_rank=None, selected=False, replacement=False))
+        rows.append(dict(stack=Path(stack).name, plane=plane, score=score,
+                         plane_rank=None, reconstruction_input=True))
     rows.sort(key=lambda row: (
         row["score"] is None, -(row["score"] or 0), row["stack"],
     ))
@@ -47,13 +47,6 @@ def rank_stacks(stacks, planes, assessment):
         if row["plane"]:
             plane_counts[row["plane"]] += 1
             row["plane_rank"] = plane_counts[row["plane"]]
-    if len(ranked) >= 3:
-        winners = [row for row in ranked if row["plane_rank"] == 1]
-        replacements = [row for row in ranked if row["plane_rank"] != 1][:3 - len(winners)]
-        for row in winners + replacements:
-            row["selected"] = True
-        for row in replacements:
-            row["replacement"] = True
     return rows
 
 
@@ -65,10 +58,10 @@ def _stack_plane(stack):
     return _plane(directions / lengths[:, None])
 
 
-def assess_and_select(stacks, masks, cmd, output_dir, report_dir=None):
+def assess_stacks(stacks, masks, cmd, output_dir, report_dir=None):
     prefix, separator, _ = cmd.partition(" nesvor reconstruct ")
     if not separator or "<mount>" not in prefix:
-        raise ValueError("Plane-based selection requires the NeSVoR Docker command.")
+        raise ValueError("Stack assessment requires the NeSVoR Docker command.")
     if not stacks or len(stacks) != len(masks):
         raise ValueError("NeSVoR requires exactly one mask per input stack.")
     output_dir = Path(output_dir)
@@ -95,7 +88,3 @@ def assess_and_select(stacks, masks, cmd, output_dir, report_dir=None):
                             delete=False) as report:
         json.dump(rows, report, allow_nan=False)
     Path(report.name).replace(report_path)
-    indices = [row["index"] for row in rows if row["selected"]]
-    if not indices:
-        raise ValueError("NeSVoR reconstruction requires three stacks with valid iqa2d scores.")
-    return [stacks[index] for index in indices], [masks[index] for index in indices]

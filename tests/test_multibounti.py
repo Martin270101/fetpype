@@ -18,7 +18,7 @@ from fetpype.workflows.utils import check_valid_pipeline, init_and_load_cfg
 CONFIG = Path(__file__).resolve().parents[1] / "configs/nesvor_multibounti_docker.yaml"
 
 
-def test_quality_selection_prefers_each_plane_then_fills_by_score():
+def test_quality_report_ranks_stacks_within_each_plane():
     from fetpype.nodes.stack_quality import rank_stacks
 
     stacks = ["ax1.nii.gz", "ax2.nii.gz", "cor1.nii.gz", "cor2.nii.gz"]
@@ -28,10 +28,9 @@ def test_quality_selection_prefers_each_plane_then_fills_by_score():
         for name, score in zip(stacks, [0.8, 0.9, 0.5, 0.7])
     ]}
     rows = rank_stacks(stacks, planes, assessment)
-    assert [row["stack"] for row in rows if row["selected"]] == [
-        "ax2.nii.gz", "ax1.nii.gz", "cor2.nii.gz",
+    assert [row["stack"] for row in rows] == [
+        "ax2.nii.gz", "ax1.nii.gz", "cor2.nii.gz", "cor1.nii.gz",
     ]
-    assert [row["stack"] for row in rows if row["replacement"]] == ["ax1.nii.gz"]
     assert [row["plane_rank"] for row in rows] == [1, 2, 1, 2]
 
 
@@ -75,13 +74,13 @@ def test_nesvor_reconstruction_command(tmp_path, monkeypatch, preset, resolution
     monkeypatch.chdir(tmp_path)
     stacks = [
         f"input/sub-01_ses-02_acq-{plane}_T2w.nii.gz"
-        for plane in ("axial", "sagittal", "coronal")
+        for plane in ("axial", "sagittal", "coronal", "axial2")
     ]
-    masks = ["masks/axial.nii.gz", "masks/sagittal.nii.gz", "masks/coronal.nii.gz"]
+    masks = [f"masks/{Path(stack).name}" for stack in stacks]
     commands = []
     if metric:
         Path("input").mkdir()
-        for stack, axes in zip(stacks, ([0, 1, 2, 3], [1, 2, 0, 3], [0, 2, 1, 3])):
+        for stack, axes in zip(stacks, ([0, 1, 2, 3], [1, 2, 0, 3], [0, 2, 1, 3], [0, 1, 2, 3])):
             nib.save(nib.Nifti1Image(np.zeros((2, 2, 2), dtype="float32"), np.eye(4)[:, axes]), stack)
 
     def run_container(command):
@@ -93,7 +92,8 @@ def test_nesvor_reconstruction_command(tmp_path, monkeypatch, preset, resolution
             output_json = args[args.index("--output-json") + 1].strip("'")
             Path(output_json).write_text(json.dumps({
                 "output_assessment": [
-                    {"name": stack, "score": 0.9} for stack in stacks
+                    {"name": stack, "score": score}
+                    for stack, score in zip(stacks, [0.9, 0.8, 0.7, None])
                 ]
             }))
 
@@ -106,16 +106,15 @@ def test_nesvor_reconstruction_command(tmp_path, monkeypatch, preset, resolution
     if metric:
         assert len(commands) == 2
         rows = json.loads((tmp_path / "quality/sub-01_ses-02.json").read_text())
-        assert {row["plane"] for row in rows if row["selected"]} == {"AX", "SAG", "COR"}
+        assert [row["score"] for row in rows] == [0.9, 0.8, 0.7, None]
         commands.pop(0)
     (command,) = commands
     args = shlex.split(command, posix=False)
     stack_start = args.index("--input-stacks") + 1
     mask_start = args.index("--stack-masks") + 1
     output_flag = args.index("--output-volume")
-    expected_order = [0, 2, 1] if metric else [0, 1, 2]
-    assert args[stack_start : mask_start - 1] == [stacks[i] for i in expected_order]
-    assert args[mask_start:output_flag] == [masks[i] for i in expected_order]
+    assert args[stack_start : mask_start - 1] == stacks
+    assert args[mask_start:output_flag] == masks
     assert Path(args[output_flag + 1]) == Path(output) == tmp_path / "recon/recon.nii.gz"
     assert args[args.index("--output-resolution") + 1] == resolution
     assert "--metric" not in args

@@ -7,5 +7,5 @@ defaults:
 container: docker
 reconstruction:
   output_resolution: 0.5
-  select_stacks_by_quality: true
+  report_stack_quality: true
 save_graph: false

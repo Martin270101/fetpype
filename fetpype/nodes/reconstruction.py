@@ -32,10 +32,10 @@ def run_recon_cmd(
     is_valid_cmd(cmd, VALID_TAGS)
     output_dir = os.path.join(os.getcwd(), "recon")
     output_volume = os.path.join(output_dir, "recon.nii.gz")
-    if cfg.get("select_stacks_by_quality", False):
-        from fetpype.nodes.stack_quality import assess_and_select
+    if cfg.get("report_stack_quality", False):
+        from fetpype.nodes.stack_quality import assess_stacks
 
-        input_stacks, input_masks = assess_and_select(
+        assess_stacks(
             input_stacks, input_masks, cmd, output_dir, cfg.get("stack_quality_report_dir")
         )
     in_stacks_dir = get_directory(input_stacks)
