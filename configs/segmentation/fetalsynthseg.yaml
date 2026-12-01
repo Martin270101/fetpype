@@ -1,7 +1,7 @@
 pipeline: "fetalsynthseg"
 docker: 
   cmd: "docker run --rm <mount>
-    --gpus all
+    --runtime=nvidia --gpus all
     vzalevskyi/fetalsynthseg:latest 
     python3 predict.py
     --model drifts

@@ -38,7 +38,7 @@ T2_NAMES = (
 )
 T2_TIMINGS = re.compile(r"t2[/ _-]+(?:2[34]0|200[/ _-]+100)(?!\d)")
 BSSFP = ("wahnsinn", "balanc", "b-tfe", "bffe", "bssfp", "trufi", "fiesta")
-HEADER_TAGS = (
+HEADER_TAGS = ("SOPClassUID",
     "Modality", "SeriesInstanceUID", "SOPInstanceUID", "SeriesDescription",
     "SliceThickness", "ImageOrientationPatient", "MRAcquisitionType",
     "EchoTime", "NumberOfFrames",
@@ -123,7 +123,7 @@ def select_series(source, variant):
             )
             uid = header.get("SeriesInstanceUID")
             instance = header.get("SOPInstanceUID")
-            is_mr = header.get("Modality") == "MR"
+            is_mr = (header.get("Modality") == "MR" and str(header.get("SOPClassUID", "")) == "1.2.840.10008.5.1.4.1.1.4")
         except (InvalidDicomError, OSError, EOFError, ValueError):
             skipped += 1
             continue

@@ -295,6 +295,12 @@ def main(argv=None):
     exams = _exam_list(args.source, args.single, args.range)
     if any(args.output.is_relative_to(exam.source.resolve()) for exam in exams if exam.participant):
         parser.error("Der BIDS-Ausgabeordner muss außerhalb der DICOM-Untersuchungsordner liegen.")
+    if not (args.output / "dataset_description.json").is_file():
+        subprocess.run(
+            ["dcm2bids_scaffold", "-o", str(args.output)],
+            check=True,
+        )
+
     reports = args.output / "reports"
     reports.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
